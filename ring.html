@@ -11,7 +11,7 @@
   --paper:#f0f0f2; --ink:#111110; --veil:rgba(240,240,242,.98); --ph:#e4e4e7;
   --ui:"Helvetica Neue",Helvetica,Arial,sans-serif;
   --pad:20px; --ease:cubic-bezier(.49,0,.53,1);
-  --cw:clamp(96px,10.5vw,168px); --radius:clamp(7px,.75vw,12px);
+  --cw:clamp(150px,15.5vw,250px); --radius:clamp(8px,.8vw,14px);
   color-scheme:light;
 }
 *{box-sizing:border-box}
@@ -39,10 +39,20 @@ footer.bar{position:fixed;left:max(var(--pad),env(safe-area-inset-left,0px));rig
 .ring{position:absolute;left:50%;top:50%;transform-style:preserve-3d;opacity:0;transition:opacity 1.2s var(--ease)}
 .ring.ready{opacity:1}
 .card{position:absolute;left:0;top:0;width:var(--cw);aspect-ratio:4/5;margin:calc(var(--cw)*-.625) 0 0 calc(var(--cw)*-.5);
-  border-radius:var(--radius);overflow:hidden;background:var(--ph);backface-visibility:hidden;will-change:transform;
-  box-shadow:0 1px 0 rgba(0,0,0,.02)}
+  backface-visibility:hidden;will-change:transform}
+.card .in{width:100%;height:100%;border-radius:var(--radius);overflow:hidden;background:var(--ph);
+  transition:transform .7s cubic-bezier(.22,1,.36,1);will-change:transform}
 .card img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none;-webkit-user-drag:none}
-@media (hover:hover) and (pointer:fine){.card{cursor:pointer}.stage.dragging .card{cursor:grabbing}}
+@media (hover:hover) and (pointer:fine){
+  .card{cursor:pointer}.stage.dragging .card{cursor:grabbing}
+  .stage:not(.dragging) .card:hover .in{transform:scale(1.1)}
+}
+.card.away{visibility:hidden!important}
+/* the image that flies between the ring and the full view */
+.fly{position:fixed;left:0;top:0;z-index:30;object-fit:cover;pointer-events:none;will-change:transform,width,height;margin:0}
+.lb{transition:opacity .45s cubic-bezier(.22,1,.36,1)}
+.lb.fading{opacity:0}
+.lb-img img.hold{visibility:hidden}
 
 .lb{position:fixed;inset:0;z-index:20;background:var(--veil);display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);
   padding:calc(18px + env(safe-area-inset-top,0px)) max(var(--pad),env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) max(var(--pad),env(safe-area-inset-left,0px))}
@@ -74,7 +84,7 @@ footer.bar{position:fixed;left:max(var(--pad),env(safe-area-inset-left,0px));rig
 .info dd{margin:0}
 
 
-@media (max-width:720px){:root{--cw:30vw}.bar{grid-template-columns:1fr auto}.tagline{display:none}#now{display:none}}
+@media (max-width:720px){:root{--cw:44vw}.bar{grid-template-columns:1fr auto}.tagline{display:none}#now{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -181,7 +191,7 @@ const view=(()=>{const r=rng(SEED),a=LIBRARY.filter(i=>i.src);for(let i=a.length
    its natural size and cards grow and turn toward you as they reach the edges. */
 const stage=document.getElementById('stage'),ring=document.getElementById('ring');
 const cards=view.map((it,i)=>{const el=document.createElement('figure');el.className='card';
-  el.innerHTML=`<img src="${it.src}" alt="${it.title}" ${i<14?'':'loading="lazy"'} draggable="false">`;
+  el.innerHTML=`<div class="in"><img src="${it.src}" alt="${it.title}" ${i<14?'':'loading="lazy"'} draggable="false"></div>`;
   el.dataset.i=i;ring.appendChild(el);return el});
 let cw=150,step=170,L=1,R=600,P=1200;
 function measure(){
@@ -192,10 +202,11 @@ function measure(){
   P=2*R;stage.style.setProperty('--p',P+'px');
 }
 
-let pos=0,vel=0,auto=26;                            // px along the strip; auto drift in px/s
+let pos=0,vel=0,auto=26,hoverK=1,hovering=false;                            // px along the strip; auto drift in px/s
 let intro=1;                                        // 1 → 0: cards fan out from the middle on load
 function frame(dt){
-  if(!dragging){pos+=vel*dt+auto*dt*(1-intro);vel*=Math.pow(.0025,dt)}
+  hoverK+=((hovering?0:1)-hoverK)*Math.min(1,dt*4);
+  if(!dragging){pos+=vel*dt+auto*hoverK*dt*(1-intro);vel*=Math.pow(.0025,dt)}
   intro=Math.max(0,intro-dt*.55);
   const k=1-Math.pow(intro,2.2);                   // ease-out spread
   let front=null,best=1e9;
@@ -225,8 +236,10 @@ stage.addEventListener('pointermove',e=>{if(!dragging)return;const dx=e.clientX-
   const d=-dx*1.15;pos+=d;const dt=Math.max(1,e.timeStamp-lt)/1000;lt=e.timeStamp;vel=d/dt*.9});
 const up=e=>{if(!dragging)return;dragging=false;stage.classList.remove('dragging');
   if(e.timeStamp-lt>80)vel=0;
-  if(moved<6&&e.type==='pointerup'){const el=document.elementsFromPoint(e.clientX,e.clientY).find(n=>n.classList?.contains('card'));if(el)openLB(+el.dataset.i)}};
-stage.addEventListener('pointerup',up);stage.addEventListener('pointercancel',up);
+  if(moved<6&&e.type==='pointerup'){const el=document.elementsFromPoint(e.clientX,e.clientY).find(n=>n.classList?.contains('card'));if(el)flyOpen(+el.dataset.i)}};
+stage.addEventListener('pointerup',up);
+stage.addEventListener('pointerover',e=>{if(e.pointerType==='mouse')hovering=!!e.target.closest('.card')});
+stage.addEventListener('pointerleave',()=>hovering=false);stage.addEventListener('pointercancel',up);
 stage.addEventListener('wheel',e=>{e.preventDefault();const d=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY;vel+=d*4},{passive:false});
 document.addEventListener('keydown',e=>{if(!lb.hidden||!info.hidden)return;if(e.key==='ArrowRight')vel+=step*5;if(e.key==='ArrowLeft')vel-=step*5});
 if(matchMedia('(prefers-reduced-motion:reduce)').matches){auto=0;intro=0}
@@ -238,7 +251,42 @@ function openLB(i){li=(i+view.length)%view.length;const it=view[li];
   lbImg.innerHTML=`<img src="${it.src}" alt="${it.title}">`;
   document.getElementById('lbCap').textContent=it.title;
   document.getElementById('lbCount').textContent=`${pad2(li+1)} / ${pad2(view.length)}`;lb.hidden=false}
-function closeLB(){lb.hidden=true;pos=li*step;vel=0}            // come back with that image in the middle
+function closeLB(){flyClose()}
+
+/* ---- fly animations ----
+   open: the card's image lifts out of the ring and grows into the full view.
+   close: the full image shrinks back into its place in the middle of the ring. */
+const EASE='cubic-bezier(.22,1,.36,1)',DUR=720;
+let flying=false;
+const rectOf=el=>{const r=el.getBoundingClientRect();return{x:r.left,y:r.top,w:r.width,h:r.height}};
+function makeFly(src,r,radius){const f=document.createElement('img');f.className='fly';f.src=src;
+  Object.assign(f.style,{width:r.w+'px',height:r.h+'px',transform:`translate(${r.x}px,${r.y}px)`,borderRadius:radius});document.body.appendChild(f);return f}
+const kf=(r,rad)=>({width:r.w+'px',height:r.h+'px',transform:`translate(${r.x}px,${r.y}px)`,borderRadius:rad});
+const radius=()=>getComputedStyle(document.documentElement).getPropertyValue('--radius').trim()||'10px';
+async function flyOpen(i){
+  if(flying)return;flying=true;hovering=false;
+  const card=cards[i],from=rectOf(card.querySelector('.in'));
+  openLB(i);const big=lbImg.querySelector('img');big.classList.add('hold');
+  lb.classList.add('fading');void lb.offsetWidth;
+  try{await big.decode()}catch(e){}
+  const to=rectOf(big);
+  const f=makeFly(view[i].src,from,radius());card.classList.add('away');
+  requestAnimationFrame(()=>lb.classList.remove('fading'));
+  await f.animate([kf(from,radius()),kf(to,'0px')],{duration:DUR,easing:EASE,fill:'forwards'}).finished;
+  big.classList.remove('hold');f.remove();card.classList.remove('away');flying=false;
+}
+async function flyClose(){
+  if(flying)return;flying=true;
+  const big=lbImg.querySelector('img'),from=big?rectOf(big):null;
+  pos=li*step;vel=0;intro=0;frame(0);                       // bring that image to the middle
+  const card=cards[li],to=rectOf(card.querySelector('.in'));
+  if(!from){lb.hidden=true;flying=false;return}
+  const f=makeFly(view[li].src,from,'0px');card.classList.add('away');big.classList.add('hold');
+  lb.classList.add('fading');
+  await f.animate([kf(from,'0px'),kf(to,radius())],{duration:DUR*.85,easing:EASE,fill:'forwards'}).finished;
+  lb.hidden=true;lb.classList.remove('fading');big.classList.remove('hold');
+  card.classList.remove('away');f.remove();flying=false;
+}
 const lbStage=document.getElementById('lbStage');
 const side=e=>{const r=e.target.getBoundingClientRect();return e.clientX<r.left+r.width/2?'prev':'next'};
 lbStage.addEventListener('mousemove',e=>{if(e.target.tagName==='IMG')lbStage.dataset.dir=side(e)});
